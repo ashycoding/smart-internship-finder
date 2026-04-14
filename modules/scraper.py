@@ -2,19 +2,21 @@ import requests
 from bs4 import BeautifulSoup
 
 
-URL = "https://internshala.com/internships/data-science-internship/"
-
-
+# -------------------------------
+# INTERNShala SCRAPER
+# -------------------------------
 def scrape_internshala():
+    url = "https://internshala.com/internships/data-science-internship/"
+
     headers = {
         "User-Agent": "Mozilla/5.0",
         "Accept-Language": "en-US,en;q=0.9"
     }
 
-    response = requests.get(URL, headers=headers)
+    response = requests.get(url, headers=headers)
 
     if response.status_code != 200:
-        print("Failed to fetch page")
+        print("Internshala failed")
         return []
 
     soup = BeautifulSoup(response.text, "html.parser")
@@ -22,14 +24,12 @@ def scrape_internshala():
     internships = []
     seen_links = set()
 
-    # flexible selector (covers multiple layouts)
     cards = soup.select("div.individual_internship, div.internship_meta")
 
-    print(f"DEBUG: Found {len(cards)} cards")
+    print(f"Internshala raw cards: {len(cards)}")
 
     for card in cards:
         try:
-            # 🔥 Always get link + title from anchor
             link_tag = card.find("a", href=True)
 
             if not link_tag:
@@ -37,87 +37,124 @@ def scrape_internshala():
 
             link = "https://internshala.com" + link_tag["href"]
 
-            # remove duplicates
             if link in seen_links:
                 continue
             seen_links.add(link)
 
-            # ✅ Reliable title extraction
             title = link_tag.text.strip()
 
-            # other fields
             company_tag = card.select_one(".company-name")
             location_tag = card.select_one(".location_link") or card.select_one(".locations")
             stipend_tag = card.select_one(".stipend")
 
             company = company_tag.text.strip() if company_tag else "N/A"
             location = location_tag.text.strip() if location_tag else "N/A"
-            stipend = stipend_tag.text.strip() if stipend_tag else "N/A"
+            stipend = stipend_tag.text.strip() if stipend_tag else "Not disclosed"
 
             internships.append({
                 "title": title,
                 "company": company,
                 "location": location,
                 "stipend": stipend,
-                "link": link
+                "link": link,
+                "source": "Internshala"
             })
 
         except Exception:
             continue
 
+    print(f"Internshala clean jobs: {len(internships)}")
     return internships
 
 
-def scrape_mock_platform():
-    # Simulating another platform (like LinkedIn / Wellfound)
+# -------------------------------
+# WELLFOUND SCRAPER (OPTIONAL)
+# -------------------------------
+def scrape_wellfound():
+    url = "https://wellfound.com/jobs"
 
-    mock_data = [
-        {
-            "title": "Data Science Intern",
-            "company": "StartupX",
-            "location": "Work from home",
-            "stipend": "₹ 15,000 /month",
-            "link": "https://example.com/job1"
-        },
-        {
-            "title": "Machine Learning Intern",
-            "company": "AI Labs",
-            "location": "Bangalore",
-            "stipend": "₹ 20,000 /month",
-            "link": "https://example.com/job2"
-        },
-        {
-            "title": "Backend Intern",
-            "company": "TechCorp",
-            "location": "Delhi",
-            "stipend": "₹ 10,000 /month",
-            "link": "https://example.com/job3"
-        }
-    ]
+    headers = {
+        "User-Agent": "Mozilla/5.0"
+    }
 
-    return mock_data
+    try:
+        response = requests.get(url, headers=headers)
+
+        if response.status_code != 200:
+            print("Wellfound blocked")
+            return []
+
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        jobs = []
+        seen_links = set()
+
+        cards = soup.select("div.job-list-item")
+
+        for card in cards[:20]:
+            try:
+                title_tag = card.select_one("h2")
+                company_tag = card.select_one("h3")
+                link_tag = card.find("a", href=True)
+
+                if not link_tag:
+                    continue
+
+                link = "https://wellfound.com" + link_tag["href"]
+
+                if link in seen_links:
+                    continue
+                seen_links.add(link)
+
+                jobs.append({
+                    "title": title_tag.text.strip() if title_tag else "N/A",
+                    "company": company_tag.text.strip() if company_tag else "N/A",
+                    "location": "N/A",
+                    "stipend": "Not disclosed",
+                    "link": link,
+                    "source": "Wellfound"
+                })
+
+            except:
+                continue
+
+        print(f"Wellfound jobs: {len(jobs)}")
+        return jobs
+
+    except Exception:
+        print("Wellfound failed completely")
+        return []
 
 
+# -------------------------------
+# COMBINED FUNCTION
+# -------------------------------
 def get_all_internships():
-    internships = []
+    all_jobs = []
     seen_links = set()
 
-    internshala_data = scrape_internshala()
-    mock_data = scrape_mock_platform()
+    # Internshala (primary)
+    internshala_jobs = scrape_internshala()
 
-    for job in internshala_data + mock_data:
+    # Wellfound (optional)
+    wellfound_jobs = scrape_wellfound()
+
+    for job in internshala_jobs + wellfound_jobs:
         if job["link"] not in seen_links:
             seen_links.add(job["link"])
-            internships.append(job)
+            all_jobs.append(job)
 
-    return internships
+    print(f"Total jobs: {len(all_jobs)}")
+    return all_jobs
 
 
-# test run
+# -------------------------------
+# TEST
+# -------------------------------
 if __name__ == "__main__":
     data = get_all_internships()
 
-    print(f"\nTotal internships found: {len(data)}\n")
+    print("\nSample jobs:\n")
 
     for job in data[:5]:
         print(job)
