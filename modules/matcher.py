@@ -1,51 +1,37 @@
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-def match_jobs(user_skills, internships):
-    if not internships or not user_skills:
-        for job in internships:
-            job["match_score"] = 0.0
-        return internships
 
-    user_string = " ".join(user_skills).lower()
+def prepare_text(user_skills):
+    return " ".join(user_skills)
 
-    # Precompute job strings
-    job_strings = []
-    for job in internships:
-        job_str = f"{job['title']} {job['company']} {job['location']}".lower()
-        job_strings.append(job_str)
 
-    documents = [user_string] + job_strings
+def job_to_text(job):
+    return f"{job['title']} {job['company']} {job['location']}".lower()
 
-    # Compute TF-IDF
+
+def semantic_match(user_skills, internships):
+    user_text = prepare_text(user_skills)
+
+    job_texts = [job_to_text(job) for job in internships]
+
+    all_texts = [user_text] + job_texts
+
     vectorizer = TfidfVectorizer()
-    try:
-        tfidf_matrix = vectorizer.fit_transform(documents)
-        cosine_sim = cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:]).flatten()
-    except ValueError:
-        # Fallback if vocabulary is entirely empty
-        cosine_sim = [0] * len(internships)
+    vectors = vectorizer.fit_transform(all_texts)
+
+    user_vector = vectors[0]
+    job_vectors = vectors[1:]
+
+    similarities = cosine_similarity(user_vector, job_vectors)[0]
 
     matched_jobs = []
+
     for i, job in enumerate(internships):
-        sim_score = cosine_sim[i]
-        job["match_score"] = round(sim_score * 5, 2)
+        similarity_score = similarities[i]
+
+        job["match_score"] = round(similarity_score * 5, 2)
+
         matched_jobs.append(job)
 
     return matched_jobs
-
-
-# Test run
-if __name__ == "__main__":
-    # dummy test data
-    user_skills = ["python", "sql", "machine learning"]
-
-    internships = [
-        {"title": "Python Data Science Intern", "company": "ABC", "location": "Remote"},
-        {"title": "Marketing Intern", "company": "XYZ", "location": "Delhi"}
-    ]
-
-    result = match_jobs(user_skills, internships)
-
-    for job in result:
-        print(job)
