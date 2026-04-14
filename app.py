@@ -6,7 +6,7 @@ sys.path.append(os.path.abspath("."))
 
 from modules.parser import parse_resume
 from modules.scraper import get_all_internships
-from modules.matcher import match_jobs
+from modules.matcher import semantic_match
 from modules.scorer import score_jobs
 from utils.helpers import save_to_csv, convert_to_csv_bytes
 
@@ -16,6 +16,7 @@ st.set_page_config(page_title="Internship Finder", layout="wide")
 st.title("🚀 Smart Internship Finder")
 st.write("Find the best internships based on your skills")
 
+# Session state for applied jobs
 if "applied_jobs" not in st.session_state:
     st.session_state.applied_jobs = set()
 
@@ -54,81 +55,91 @@ if uploaded_file:
         else:
             st.success(f"Found {len(internships)} internships")
 
-            # STEP 3: Match
-            matched = match_jobs(skills, internships)
+            # STEP 3: Semantic Match (AI)
+            matched = semantic_match(skills, internships)
 
             # STEP 4: Score
             scored = score_jobs(matched)
-            
-            # Save all scored results
+
+            # Save all results
             save_to_csv(scored, "data/results.csv")
-            
-            # Cache results in session state to persist across checkbox clicks
+
+            # Store in session
             st.session_state.scored_jobs = scored
             st.session_state.skills = skills
 
-    # DISPLAY LOGIC outside the button condition
-    if "scored_jobs" in st.session_state:
-        st.subheader("🧠 Your Skills")
-        st.write(st.session_state.skills)
 
-        # 🎯 APPLY FILTERS
-        filtered_jobs = []
+# DISPLAY (persistent)
+if "scored_jobs" in st.session_state:
 
-        for job in st.session_state.scored_jobs:
-            stipend_val = job.get("stipend_value", 0)
+    st.subheader("🧠 Your Skills")
+    st.write(st.session_state.skills)
 
-            # Filter 1: Minimum stipend
-            if stipend_val < min_stipend:
+    # 🎯 APPLY FILTERS
+    filtered_jobs = []
+
+    for job in st.session_state.scored_jobs:
+        stipend_val = job.get("stipend_value", 0)
+
+        # Filter 1: stipend
+        if stipend_val < min_stipend:
+            continue
+
+        # Filter 2: remote
+        if remote_only and "work from home" not in job["location"].lower():
+            continue
+
+        # Filter 3: location
+        if location_filter:
+            if location_filter.lower() not in job["location"].lower():
                 continue
 
-            # Filter 2: Remote only
-            if remote_only and "work from home" not in job["location"].lower():
-                continue
+        filtered_jobs.append(job)
 
-            # Filter 3: Location
-            if location_filter:
-                if location_filter.lower() not in job["location"].lower():
-                    continue
+    # Sort
+    filtered_jobs = sorted(filtered_jobs, key=lambda x: x["final_score"], reverse=True)
 
-            filtered_jobs.append(job)
+    st.subheader("🔥 Top Internships for You")
 
-        # Sort after filtering
-        filtered_jobs = sorted(filtered_jobs, key=lambda x: x["final_score"], reverse=True)
+    # 📥 Download CSV
+    csv_data = convert_to_csv_bytes(filtered_jobs)
+    st.download_button(
+        label="📥 Download Results as CSV",
+        data=csv_data,
+        file_name="internship_results.csv",
+        mime="text/csv"
+    )
 
-        st.subheader("🔥 Top Internships for You")
-        
-        # Export filtered button
-        csv_data = convert_to_csv_bytes(filtered_jobs)
-        st.download_button(
-            label="📥 Download Results as CSV",
-            data=csv_data,
-            file_name="internship_results.csv",
-            mime="text/csv"
-        )
+    if not filtered_jobs:
+        st.warning("No internships match your filters 😢")
+    else:
+        for job in filtered_jobs[:10]:
+            st.markdown(f"""
+            ### {job['title']}
+            **🏢 Company:** {job['company']}  
+            **📍 Location:** {job['location']}  
+            **💰 Stipend:** {job['stipend']}  
+            **🌐 Source:** {job.get('source', 'N/A')}  
+            **🎯 Match Score:** {job['match_score']}  
+            **⚡ Final Score:** {job['final_score']}  
 
-        if not filtered_jobs:
-            st.warning("No internships match your filters 😢")
-        else:
-            for job in filtered_jobs[:10]:
-                st.markdown(f"""
-                ### {job['title']}
-                **🏢 Company:** {job['company']}  
-                **📍 Location:** {job['location']}  
-                **💰 Stipend:** {job['stipend']}  
-                **🎯 Match Score:** {job['match_score']}  
-                **⚡ Final Score:** {job['final_score']}  
+            [👉 Apply Here]({job['link']})
+            """)
 
-                [👉 Apply Here]({job['link']})
-                """)
+            # ✅ FIXED checkbox key (no URL issues)
+            is_applied = job["link"] in st.session_state.applied_jobs
 
-                is_applied = job["link"] in st.session_state.applied_jobs
-                applied = st.checkbox("✅ Mark as Applied", value=is_applied, key=f"apply_{job['link']}")
-                
-                if applied and not is_applied:
-                    st.session_state.applied_jobs.add(job["link"])
-                    save_to_csv([job], "data/applied_jobs.csv", mode='a')
-                elif not applied and is_applied:
-                    st.session_state.applied_jobs.remove(job["link"])
+            applied = st.checkbox(
+                "✅ Mark as Applied",
+                value=is_applied,
+                key=f"apply_{hash(job['link'])}"
+            )
 
-                st.markdown("---")
+            if applied and not is_applied:
+                st.session_state.applied_jobs.add(job["link"])
+                save_to_csv([job], "data/applied_jobs.csv", mode='a')
+
+            elif not applied and is_applied:
+                st.session_state.applied_jobs.remove(job["link"])
+
+            st.markdown("---")
